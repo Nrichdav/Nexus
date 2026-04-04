@@ -1,0 +1,16 @@
+﻿venv/
+__pycache__/
+*.pyc
+*.db
+.env
+uploads/
+exports/
+logs/
+ffmpeg.exe
+ffprobe.exe
+ffmpeg-8.1-essentials_build/
+Old files for role back incase of emergancy/
+routes/ffmpeg-8.1-essentials_build/
+routes/communications_routes.py
+routes/entities_routes.py
+routes/reports_routes.py
