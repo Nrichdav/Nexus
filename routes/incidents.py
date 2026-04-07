@@ -260,7 +260,17 @@ def approve_narrative(narrative_id):
     )
     db.session.commit()
 
-    flash("Narrative approved.", "success")
+    # Persistent Learning Loop: auto-ingest approved narrative into knowledge base
+    try:
+        from services.rag_service import RAGService
+        rag = RAGService(current_app.config)
+        incident = narrative.incident
+        rag.ingest_incident(incident, [narrative])
+        current_app.logger.info(f"[LEARN] Ingested approved narrative {narrative.id} into RAG")
+    except Exception as e:
+        current_app.logger.warning(f"[LEARN] RAG ingest failed (non-fatal): {e}")
+
+    flash("Narrative approved and added to knowledge base.", "success")
     return redirect(url_for("incidents.view_narrative", narrative_id=narrative.id))
 
 

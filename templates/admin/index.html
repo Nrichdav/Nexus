@@ -1,49 +1,67 @@
 {% extends "base.html" %}
-{% block title %}Admin — KEYSEC Nexus{% endblock %}
-{% block breadcrumb %}Admin / Overview{% endblock %}
+{% block title %}Admin Panel — KEYSEC Nexus{% endblock %}
+{% block breadcrumb %}Admin / Panel{% endblock %}
+{% block extra_style %}<style>
+.panel{background:var(--bg-card);border:1px solid var(--border-dim);border-radius:10px;overflow:hidden;margin-bottom:14px}
+.ph{padding:11px 16px;border-bottom:1px solid var(--border-dim);display:flex;align-items:center;justify-content:space-between}
+.pt{font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
+table{width:100%;border-collapse:collapse}
+th{font-size:9px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);padding:10px 16px;border-bottom:1px solid var(--border-dim);text-align:left}
+td{padding:10px 16px;border-bottom:1px solid var(--border-dim);font-size:12px;vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:var(--bg-hover)}
+.badge{display:inline-block;font-size:9px;font-weight:600;padding:2px 7px;border-radius:4px}
+.badge-critical{background:rgba(230,57,70,.15);color:#fb7185;border:1px solid rgba(230,57,70,.3)}
+.badge-high{background:rgba(249,115,22,.15);color:#fb923c;border:1px solid rgba(249,115,22,.3)}
+.badge-medium{background:rgba(245,158,11,.15);color:#fbbf24;border:1px solid rgba(245,158,11,.3)}
+.badge-low{background:rgba(16,185,129,.12);color:#34d399;border:1px solid rgba(16,185,129,.25)}
+.badge-none{background:rgba(255,255,255,.05);color:var(--text-muted);border:1px solid var(--border-dim)}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:7px;font-size:12px;font-weight:500;cursor:pointer;text-decoration:none;border:1px solid var(--border-mid);color:var(--text-secondary);background:transparent;transition:all .15s}
+.btn:hover{background:var(--bg-hover);color:var(--text-primary)}
+.btn-accent{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn-accent:hover{background:#c0303a;color:#fff}
+input,select,textarea{background:var(--bg-elevated)!important;border:1px solid var(--border-mid)!important;border-radius:7px!important;color:var(--text-primary)!important;font-size:13px!important;padding:8px 12px!important;width:100%!important;outline:none!important;transition:border-color .15s!important;margin-bottom:10px}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)!important}
+label{font-size:11px;color:var(--text-muted);display:block;margin-bottom:5px;letter-spacing:.04em}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.row-link{display:flex;align-items:center;justify-content:space-between;padding:9px 16px;border-bottom:1px solid var(--border-dim);text-decoration:none;color:inherit;transition:background .12s}
+.row-link:last-child{border-bottom:none}
+.row-link:hover{background:var(--bg-hover)}
+</style>{% endblock %}
 
 {% block content %}
-<div class="mb-6 flex items-center justify-between">
-  <h1 class="text-white font-bold tracking-widest text-sm">SYSTEM ADMINISTRATION</h1>
-  <div class="flex gap-3">
-    <a href="{{ url_for('admin.users') }}" class="px-3 py-1.5 text-xs bg-gray-800 border border-gray-700 rounded text-gray-300 hover:border-red-700 hover:text-white transition-colors">Manage Users</a>
-    <a href="{{ url_for('admin.system_config') }}" class="px-3 py-1.5 text-xs bg-gray-800 border border-gray-700 rounded text-gray-300 hover:border-red-700 hover:text-white transition-colors">System Config</a>
-    <a href="{{ url_for('admin.audit_log') }}" class="px-3 py-1.5 text-xs bg-gray-800 border border-gray-700 rounded text-gray-300 hover:border-red-700 hover:text-white transition-colors">Full Audit Log</a>
-  </div>
-</div>
-
-<!-- Stat cards -->
-<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-  {% for label, value, color in [
-    ('Total Users',   user_count,   'gray'),
-    ('Active Users',  active_users, 'green'),
-    ('Locked Accounts', locked_users, 'red'),
-    ('Audit Events',  audit_count,  'blue'),
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">
+  {% for title, desc, url, col in [
+    ('User Management',    'Manage accounts, roles, and passwords',           url_for('admin.users'),           'var(--blue)'),
+    ('Audit Log',          'Full tamper-proof audit trail of all actions',    url_for('admin.audit_log'),       'var(--amber)'),
+    ('System Config',      'Facility settings, AI model, integrations',       url_for('admin.config'),          'var(--text-muted)'),
+    ('Kiosk PINs',         'Set and manage inmate kiosk access PINs',         url_for('admin.kiosk_pins'),      'var(--green)'),
+    ('License',            'License key, tier, and usage metering',           url_for('license.index'),         'var(--accent)'),
+    ('Executive Dashboard','Facility health score and backup controls',        url_for('executive.dashboard'),   'var(--blue)'),
   ] %}
-  <div class="bg-gray-900 border border-gray-800 rounded-lg px-4 py-4">
-    <div class="text-2xl font-bold {% if color=='red' %}text-red-400{% elif color=='green' %}text-green-400{% elif color=='blue' %}text-blue-400{% else %}text-white{% endif %}">{{ value }}</div>
-    <div class="text-xs text-gray-500 mt-1 tracking-wide">{{ label }}</div>
-  </div>
+  <a href="{{ url }}" style="background:var(--bg-card);border:1px solid var(--border-dim);border-radius:10px;padding:20px;text-decoration:none;display:block;transition:border-color .15s" onmouseover="this.style.borderColor='var(--border-mid)'" onmouseout="this.style.borderColor='var(--border-dim)'">
+    <div style="font-size:14px;font-weight:600;color:{{ col }};margin-bottom:6px">{{ title }}</div>
+    <div style="font-size:12px;color:var(--text-muted);line-height:1.5">{{ desc }}</div>
+  </a>
   {% endfor %}
 </div>
 
-<!-- Recent audit -->
-<div class="bg-gray-900 border border-gray-800 rounded-lg">
-  <div class="flex items-center justify-between px-5 py-3 border-b border-gray-800">
-    <h2 class="text-xs font-bold text-gray-300 tracking-widest">RECENT AUDIT ACTIVITY</h2>
-    <a href="{{ url_for('admin.audit_log') }}" class="text-xs text-gray-600 hover:text-red-400">Full log →</a>
-  </div>
-  <div class="divide-y divide-gray-800">
-    {% for entry in recent_audit %}
-    <div class="flex items-center gap-4 px-5 py-2 text-xs">
-      <span class="text-gray-600 w-36 flex-shrink-0">{{ entry.created_at.strftime('%m/%d %H:%M:%S') }}</span>
-      <span class="text-red-400 w-28 flex-shrink-0 truncate">{{ entry.username or '—' }}</span>
-      <span class="text-amber-500 w-40 flex-shrink-0">{{ entry.action }}</span>
-      <span class="{% if entry.status == 'failure' %}text-red-400{% else %}text-gray-400{% endif %} truncate">{{ entry.description or '—' }}</span>
-    </div>
-    {% else %}
-    <div class="px-5 py-8 text-center text-gray-600 text-xs">No audit events recorded.</div>
+{% if recent_logs %}
+<div class="panel" style="margin-top:14px">
+  <div class="ph"><span class="pt">Recent Audit Activity</span><a href="{{ url_for('admin.audit_log') }}" style="font-size:11px;color:var(--text-muted);text-decoration:none">Full log →</a></div>
+  <table>
+    <thead><tr><th>Action</th><th>User</th><th>Resource</th><th>Time</th></tr></thead>
+    <tbody>
+    {% for log in recent_logs %}
+    <tr>
+      <td style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-muted)">{{ log.action }}</td>
+      <td style="color:var(--text-primary)">{{ log.username }}</td>
+      <td style="color:var(--text-secondary)">{{ log.resource_type or '—' }}{% if log.resource_ref %} · {{ log.resource_ref[:30] }}{% endif %}</td>
+      <td style="color:var(--text-dim);font-size:11px;white-space:nowrap">{{ log.created_at.strftime('%m/%d %H:%M') if log.created_at else '—' }}</td>
+    </tr>
     {% endfor %}
-  </div>
+    </tbody>
+  </table>
 </div>
+{% endif %}
 {% endblock %}

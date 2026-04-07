@@ -273,6 +273,33 @@ def analyze(comm_id):
     )
     db.session.commit()
 
+    # Push real-time alert to staff dashboards
+    try:
+        from routes.alerts import push_alert
+        from flask import url_for as _uf
+        if _prea_flagged:
+            push_alert(
+                alert_type="prea_flag",
+                title="PREA Flag Detected",
+                body=f"{comm.entity_name or 'Unknown'} — mandatory reporting required.",
+                level="critical",
+                entity_id=comm.entity_id,
+                comm_id=comm.id,
+                url=_uf("comms.detail", comm_id=comm.id),
+            )
+        elif comm.risk_level in ("critical", "high"):
+            push_alert(
+                alert_type="flag_review",
+                title=f"{comm.risk_level.upper()} Risk Communication",
+                body=f"{comm.entity_name or 'Unknown'}: {(comm.flag_reason or '')[:80]}",
+                level="high" if comm.risk_level == "high" else "critical",
+                entity_id=comm.entity_id,
+                comm_id=comm.id,
+                url=_uf("comms.detail", comm_id=comm.id),
+            )
+    except Exception:
+        pass
+
     flash(
         f"Analysis complete. Risk: {comm.risk_level.upper()}."
         + (" ⚠ PREA FLAG — mandatory reporting required." if _prea_flagged else ""),
@@ -454,5 +481,105 @@ def flag(comm_id):
     )
     db.session.commit()
 
+    # Push real-time alert
+    try:
+        from routes.alerts import push_alert
+        push_alert(
+            alert_type="flag_review",
+            title="Communication Manually Flagged",
+            body=f"{comm.entity_name or 'Unknown'}: {reason[:80]}",
+            level="warning",
+            entity_id=comm.entity_id,
+            comm_id=comm.id,
+            url=url_for("comms.detail", comm_id=comm.id),
+        )
+    except Exception:
+        pass
+
     flash("Communication flagged.", "warning")
     return redirect(url_for("comms.detail", comm_id=comm.id))
+
+
+@comms_bp.route("/<int:comm_id>/speakers", methods=["POST"])
+@login_required
+def label_speakers(comm_id):
+    """Save analyst-confirmed speaker labels for a communication."""
+    if not current_user.can_edit():
+        return jsonify({"error": "Insufficient permissions"}), 403
+
+    comm = Communication.query.filter_by(id=comm_id, is_deleted=False).first_or_404()
+    import json as _json
+
+    labels = {}
+    for key, val in request.form.items():
+        if key.startswith("speaker_") and val.strip():
+            speaker_id = key.replace("speaker_", "SPEAKER_")
+            labels[speaker_id] = val.strip()
+
+    comm.speaker_labels = _json.dumps(labels)
+
+    AuditLog.log(
+        action="comm.speaker_labels",
+        user_id=current_user.id,
+        username=current_user.username,
+        resource_type="communication",
+        resource_id=comm.id,
+        description=f"Labeled speakers for comm {comm_id}: {labels}",
+    )
+    db.session.commit()
+    flash("Speaker labels saved.", "success")
+    return redirect(url_for("comms.detail", comm_id=comm_id))
+
+
+@comms_bp.route("/<int:comm_id>/rediarize", methods=["POST"])
+@login_required
+def rediarize(comm_id):
+    """Re-run diarization on an existing communication."""
+    if not current_user.can_edit():
+        return jsonify({"error": "Insufficient permissions"}), 403
+
+    comm = Communication.query.filter_by(id=comm_id, is_deleted=False).first_or_404()
+    if not comm.audio_file_path:
+        return jsonify({"error": "No audio file available"}), 400
+
+    from services.diarization_service import DiarizationService
+    from services.whisper_service import WhisperService
+    import json as _json
+
+    try:
+        diar = DiarizationService(current_app.config)
+        result = diar.diarize(comm.audio_file_path)
+
+        if result["ok"]:
+            ws = WhisperService(current_app.config)
+            whisper_result = ws.transcribe(comm.audio_file_path)
+            turns = diar.merge_with_transcript(result["segments"], whisper_result)
+            comm.speaker_segments = _json.dumps(turns)
+            comm.speaker_count    = result["speaker_count"]
+            comm.diarization_done = True
+
+            # Auto-detect gender
+            try:
+                from services.diarization_service import detect_speaker_gender
+                genders = detect_speaker_gender(comm.audio_file_path, result["segments"])
+                if genders:
+                    existing = _json.loads(comm.speaker_labels) if comm.speaker_labels else {}
+                    for spk, g in genders.items():
+                        if spk not in existing:
+                            existing[spk] = f"Unknown ({g['gender']})"
+                    comm.speaker_labels = _json.dumps(existing)
+            except Exception:
+                pass
+
+            db.session.commit()
+            return jsonify({
+                "ok": True,
+                "speaker_count": result["speaker_count"],
+                "turns": len(turns),
+                "engine": result["engine"],
+            })
+        else:
+            return jsonify({"ok": False, "error": result["error"]}), 500
+
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500

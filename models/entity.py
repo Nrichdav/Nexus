@@ -36,6 +36,7 @@ class Entity(db.Model):
     housing_unit    = db.Column(db.String(32), nullable=True)   # Cell / pod / unit
     facility_id     = db.Column(db.String(32), nullable=True)
     classification  = db.Column(db.String(32), nullable=True)  # Security level
+    kiosk_pin       = db.Column(db.String(8), nullable=True)    # Kiosk portal PIN
     status          = db.Column(db.String(32), default="active")
     # Statuses: active | released | transferred | deceased | unknown
 

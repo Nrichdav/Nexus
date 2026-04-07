@@ -43,6 +43,10 @@ class Communication(db.Model):
     raw_text       = db.Column(db.Text, nullable=True)            # Original written content
     transcript     = db.Column(db.Text, nullable=True)            # Whisper STT transcript
     translation    = db.Column(db.Text, nullable=True)            # If non-English
+    speaker_segments = db.Column(db.Text, nullable=True)           # JSON: [{speaker, start, end, text}]
+    speaker_count    = db.Column(db.Integer, nullable=True)        # Number of distinct speakers
+    speaker_labels   = db.Column(db.Text, nullable=True)           # JSON: {"SPEAKER_00": entity_id, ...}
+    diarization_done = db.Column(db.Boolean, default=False)
     language       = db.Column(db.String(8), default="en")
 
     # --- AI Analysis ---

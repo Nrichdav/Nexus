@@ -72,14 +72,29 @@ def detail(entity_id):
     )
     db.session.commit()
 
-    # Recent communications
-    recent_comms = (
+    from models.communication import Communication
+    from models.incident import Incident
+    from sqlalchemy import func
+
+    # All comms for this entity
+    all_comms = (
         entity.communications
         .filter_by(is_deleted=False)
-        .order_by(db.text("created_at DESC"))
-        .limit(10)
+        .order_by(db.text("occurred_at DESC"))
         .all()
     )
+    recent_comms   = all_comms[:10]
+    flagged_comms  = [c for c in all_comms if c.is_flagged]
+    prea_comms     = [c for c in all_comms if c.flag_reason and "PREA" in c.flag_reason]
+
+    # Incidents linked to this entity
+    from models.incident import IncidentEntity
+    incident_links = IncidentEntity.query.filter_by(entity_id=entity.id).all()
+    incident_ids   = [il.incident_id for il in incident_links]
+    incidents      = Incident.query.filter(
+        Incident.id.in_(incident_ids),
+        Incident.is_deleted == False
+    ).order_by(Incident.occurred_at.desc()).limit(10).all() if incident_ids else []
 
     # Links
     links_from = entity.links_from.filter_by(is_active=True).all()
@@ -87,14 +102,35 @@ def detail(entity_id):
     aliases    = entity.aliases.all()
     tags       = entity.tags.all()
 
+    # Risk trend (last 10 comms risk scores)
+    risk_trend = [
+        {"date": c.occurred_at.strftime("%m/%d") if c.occurred_at else "", "score": float(c.risk_score or 0)}
+        for c in all_comms[-10:]
+    ]
+
+    # Comm type breakdown
+    comm_type_counts = {}
+    for c in all_comms:
+        comm_type_counts[c.comm_type] = comm_type_counts.get(c.comm_type, 0) + 1
+
+    # Generate AI summary if missing or stale
+    ai_summary = entity.ai_summary
+
     return render_template(
         "entities/detail.html",
         entity=entity,
         recent_comms=recent_comms,
+        all_comms=all_comms,
+        flagged_comms=flagged_comms,
+        prea_comms=prea_comms,
+        incidents=incidents,
         links_from=links_from,
         links_to=links_to,
         aliases=aliases,
         tags=tags,
+        risk_trend=risk_trend,
+        comm_type_counts=comm_type_counts,
+        ai_summary=ai_summary,
     )
 
 
@@ -379,3 +415,130 @@ def import_csv():
         flash(f"Import failed: {e}", "danger")
 
     return render_template("entities/import.html", result=result)
+
+
+@entities_bp.route("/<int:entity_id>/generate-summary", methods=["POST"])
+@login_required
+def generate_summary(entity_id):
+    """Generate AI intelligence summary for an entity using all their data."""
+    if not current_user.can_edit():
+        return jsonify({"error": "Insufficient permissions"}), 403
+
+    entity = Entity.query.filter_by(id=entity_id, is_deleted=False).first_or_404()
+
+    from models.communication import Communication
+    from models.incident import Incident, IncidentEntity
+    from services.ai_service import AIService
+    from datetime import datetime, timezone
+
+    # Gather all intelligence data
+    comms = entity.communications.filter_by(is_deleted=False).order_by(
+        db.text("occurred_at DESC")).limit(20).all()
+    
+    inc_links = IncidentEntity.query.filter_by(entity_id=entity.id).all()
+    inc_ids   = [il.incident_id for il in inc_links]
+    incidents = Incident.query.filter(
+        Incident.id.in_(inc_ids), Incident.is_deleted == False
+    ).order_by(Incident.occurred_at.desc()).limit(10).all() if inc_ids else []
+
+    links_from = entity.links_from.filter_by(is_active=True).all()
+    links_to   = entity.links_to.filter_by(is_active=True).all()
+    aliases    = [a.alias for a in entity.aliases.all()]
+
+    # Build context
+    lines = [
+        f"ENTITY INTELLIGENCE PROFILE",
+        f"Name: {entity.display_name}",
+        f"Type: {entity.entity_type}",
+        f"DOC#: {entity.doc_number or 'N/A'}",
+        f"Housing: {entity.housing_unit or 'N/A'}",
+        f"Classification: {entity.classification or 'N/A'}",
+        f"Gang Affiliation: {entity.gang_affiliation or 'None on record'}",
+        f"Risk Score: {entity.risk_score}/10 ({entity.risk_level})",
+        f"Aliases: {', '.join(aliases) if aliases else 'None'}",
+        f"",
+        f"COMMUNICATIONS HISTORY ({len(comms)} records):",
+    ]
+
+    flagged = [c for c in comms if c.is_flagged]
+    prea    = [c for c in comms if c.flag_reason and "PREA" in (c.flag_reason or "")]
+    lines.append(f"  Total: {len(comms)} | Flagged: {len(flagged)} | PREA alerts: {len(prea)}")
+
+    for c in comms[:5]:
+        lines.append(f"  - {c.comm_type} ({c.direction}) {c.occurred_at.strftime('%Y-%m-%d') if c.occurred_at else ''}: risk={c.risk_level}")
+        if c.ai_summary:
+            lines.append(f"    Analysis: {c.ai_summary[:200]}...")
+
+    if incidents:
+        lines.append(f"\nINCIDENT HISTORY ({len(incidents)} records):")
+        for inc in incidents[:5]:
+            lines.append(f"  - {inc.incident_number}: {inc.incident_type} ({inc.severity}) {inc.occurred_at.strftime('%Y-%m-%d') if inc.occurred_at else ''}")
+
+    if links_from or links_to:
+        lines.append(f"\nNETWORK CONNECTIONS:")
+        for lnk in links_from[:5]:
+            tgt = lnk.target_entity
+            lines.append(f"  -> {tgt.display_name if tgt else 'Unknown'} [{lnk.link_type}]")
+        for lnk in links_to[:5]:
+            src = lnk.source_entity
+            lines.append(f"  <- {src.display_name if src else 'Unknown'} [{lnk.link_type}]")
+
+    context = "\n".join(lines)
+
+    try:
+        ai = AIService(current_app.config)
+        summary = ai.generate(
+            prompt=(
+                f"{context}\n\n"
+                f"Write a concise intelligence summary for this entity. Include:\n"
+                f"1. THREAT ASSESSMENT — overall risk level and why\n"
+                f"2. COMMUNICATION PATTERNS — notable activity, flagged content\n"
+                f"3. NETWORK INTELLIGENCE — key associations and relationships\n"
+                f"4. INCIDENT HISTORY — pattern of behavior\n"
+                f"5. WATCH POINTS — specific items requiring ongoing monitoring\n"
+                f"Be factual, concise, and professional. Max 400 words."
+            ),
+            system=(
+                "You are a corrections intelligence analyst. Write professional entity intelligence summaries. "
+                "Be factual and concise. Focus on patterns and actionable intelligence."
+            ),
+            temperature=0.2,
+        )
+
+        from datetime import datetime, timezone
+        entity.ai_summary    = summary
+        entity.ai_summary_at = datetime.now(timezone.utc)
+        
+        # Feed into knowledge base
+        try:
+            from services.rag_service import RAGService
+            rag = RAGService(current_app.config)
+            rag.ingest_text(
+                text=context + "\n\nSUMMARY:\n" + summary,
+                metadata={
+                    "type": "entity_profile",
+                    "entity_id": str(entity.id),
+                    "entity_name": entity.display_name,
+                    "doc_number": entity.doc_number or "",
+                    "risk_level": entity.risk_level or "",
+                },
+                collection="intel",
+                doc_id=f"entity_{entity.id}",
+            )
+        except Exception:
+            pass
+
+        AuditLog.log(
+            action="entity.ai_summary",
+            user_id=current_user.id,
+            username=current_user.username,
+            resource_type="entity",
+            resource_id=entity.id,
+            description=f"Generated AI summary for {entity.display_name}",
+        )
+        db.session.commit()
+        return jsonify({"success": True, "summary": summary})
+
+    except Exception as e:
+        logger.error(f"AI summary failed for entity {entity_id}: {e}")
+        return jsonify({"error": str(e)}), 500

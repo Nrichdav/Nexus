@@ -1,90 +1,49 @@
 {% extends "base.html" %}
 {% block title %}System Config — KEYSEC Nexus{% endblock %}
-{% block breadcrumb %}Admin / System Configuration{% endblock %}
+{% block breadcrumb %}Admin / Configuration{% endblock %}
+{% block extra_style %}<style>
+.panel{background:var(--bg-card);border:1px solid var(--border-dim);border-radius:10px;overflow:hidden;margin-bottom:14px}
+.ph{padding:11px 16px;border-bottom:1px solid var(--border-dim);display:flex;align-items:center;justify-content:space-between}
+.pt{font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted)}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:7px;font-size:12px;font-weight:500;cursor:pointer;text-decoration:none;border:1px solid var(--border-mid);color:var(--text-secondary);background:transparent;transition:all .15s}
+.btn:hover{background:var(--bg-hover);color:var(--text-primary)}
+.btn-accent{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn-accent:hover{background:#c0303a;color:#fff}
+input,select,textarea{background:var(--bg-elevated)!important;border:1px solid var(--border-mid)!important;border-radius:7px!important;color:var(--text-primary)!important;font-size:12px!important;padding:8px 12px!important;width:100%!important;outline:none!important;margin-bottom:10px}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)!important}
+label{font-size:11px;color:var(--text-muted);display:block;margin-bottom:5px}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.form-group{margin-bottom:10px}
+table{width:100%;border-collapse:collapse}
+th{font-size:9px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);padding:10px 16px;border-bottom:1px solid var(--border-dim);text-align:left}
+td{padding:10px 16px;border-bottom:1px solid var(--border-dim);font-size:12px;vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:var(--bg-hover)}
+.badge{display:inline-block;font-size:9px;font-weight:600;padding:2px 7px;border-radius:4px}
+.badge-critical{background:rgba(230,57,70,.15);color:#fb7185;border:1px solid rgba(230,57,70,.3)}
+.badge-high{background:rgba(249,115,22,.15);color:#fb923c;border:1px solid rgba(249,115,22,.3)}
+.badge-medium{background:rgba(245,158,11,.15);color:#fbbf24;border:1px solid rgba(245,158,11,.3)}
+.badge-low{background:rgba(16,185,129,.12);color:#34d399;border:1px solid rgba(16,185,129,.25)}
+.badge-none{background:rgba(255,255,255,.05);color:var(--text-muted);border:1px solid var(--border-dim)}
+</style>{% endblock %}
 
 {% block content %}
-<div class="mb-6">
-  <h1 class="text-white font-bold tracking-widest text-sm">SYSTEM CONFIGURATION</h1>
-  <p class="text-gray-600 text-xs mt-1">LLM provider, model selection, and system health status.</p>
-</div>
-
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-  <!-- AI / LLM Status -->
-  <div class="bg-gray-900 border border-gray-800 rounded-lg">
-    <div class="px-5 py-3 border-b border-gray-800 flex items-center justify-between">
-      <h2 class="text-xs font-bold text-gray-300 tracking-widest">LLM ENGINE</h2>
-      <span class="w-2 h-2 rounded-full inline-block {{ 'bg-green-500' if ai_health.ok else 'bg-red-500' }}"></span>
-    </div>
-    <div class="px-5 py-4 space-y-3 text-xs">
-      <div class="flex justify-between"><span class="text-gray-500">Provider</span><span class="text-gray-200">{{ active_provider | upper }}</span></div>
-      <div class="flex justify-between"><span class="text-gray-500">Active Model</span><span class="text-amber-400 font-mono">{{ active_profile.get('model','—') }}</span></div>
-      <div class="flex justify-between"><span class="text-gray-500">Endpoint</span><span class="text-gray-400 font-mono">{{ llm_providers.get(active_provider,{}).get('base_url','—') }}</span></div>
-      <div class="flex justify-between"><span class="text-gray-500">JSON Mode</span><span class="{{ 'text-green-400' if active_profile.get('supports_json_mode') else 'text-gray-600' }}">{{ 'Supported' if active_profile.get('supports_json_mode') else 'Not supported' }}</span></div>
-      <div class="flex justify-between"><span class="text-gray-500">Context Window</span><span class="text-gray-300">{{ "{:,}".format(active_profile.get('context_window', 0)) }} tokens</span></div>
-      <div class="pt-2 border-t border-gray-800">
-        <span class="{{ 'text-green-400' if ai_health.ok else 'text-red-400' }}">{{ '● ONLINE' if ai_health.ok else '● OFFLINE' }}</span>
-        <span class="text-gray-600 ml-2">{{ ai_health.get('message','') }}</span>
+<div style="max-width:640px">
+<div style="margin-bottom:16px"><h1 style="font-size:18px;font-weight:600;color:var(--text-primary)">System Configuration</h1></div>
+<div class="panel">
+  <div class="ph"><span class="pt">Core Settings</span></div>
+  <div style="padding:20px">
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group"><label>Facility Name</label><input type="text" name="facility_name" value="{{ config.FACILITY_NAME or '' }}"></div>
+      <div class="form-group"><label>Ollama Host</label><input type="text" name="ollama_host" value="{{ config.OLLAMA_HOST or 'http://127.0.0.1:11434' }}"></div>
+      <div class="form-group"><label>LLM Model</label><input type="text" name="model" value="{{ config.LLM_MODEL_NAME or 'qwen2.5:7b' }}" placeholder="qwen2.5:7b"></div>
+      <div class="form-group"><label>Vision Model</label><input type="text" name="vision_model" value="{{ config.VISION_MODEL or 'llava' }}"></div>
+      <div class="form-group"><label>Diarization Engine</label>
+        <select name="diarization_engine"><option value="energy" {{ 'selected' if (config.DIARIZATION_ENGINE or 'energy') == 'energy' }}>Energy-based (default)</option><option value="pyannote" {{ 'selected' if config.DIARIZATION_ENGINE == 'pyannote' }}>Pyannote (accurate)</option></select>
       </div>
-    </div>
+      <button type="submit" class="btn btn-accent">Save Configuration</button>
+    </form>
   </div>
-
-  <!-- Whisper STT Status -->
-  <div class="bg-gray-900 border border-gray-800 rounded-lg">
-    <div class="px-5 py-3 border-b border-gray-800 flex items-center justify-between">
-      <h2 class="text-xs font-bold text-gray-300 tracking-widest">WHISPER STT</h2>
-      <span class="w-2 h-2 rounded-full inline-block {{ 'bg-green-500' if whisper_health.ok else 'bg-amber-500' }}"></span>
-    </div>
-    <div class="px-5 py-4 space-y-3 text-xs">
-      <div class="flex justify-between"><span class="text-gray-500">Model Size</span><span class="text-gray-200">{{ whisper_health.get('model','—') }}</span></div>
-      <div class="flex justify-between"><span class="text-gray-500">Device</span><span class="text-gray-300">{{ whisper_health.get('device','—') | upper }}</span></div>
-      <div class="flex justify-between"><span class="text-gray-500">Model Loaded</span><span class="{{ 'text-green-400' if whisper_health.get('model_loaded') else 'text-gray-600' }}">{{ 'Yes' if whisper_health.get('model_loaded') else 'No (lazy load)' }}</span></div>
-      <div class="pt-2 border-t border-gray-800">
-        <span class="{{ 'text-green-400' if whisper_health.ok else 'text-amber-400' }}">{{ '● READY' if whisper_health.ok else '● UNAVAILABLE' }}</span>
-        <span class="text-gray-600 ml-2">{{ whisper_health.get('message','') }}</span>
-      </div>
-    </div>
-  </div>
-
-</div>
-
-<!-- Model Profiles -->
-<div class="mt-6 bg-gray-900 border border-gray-800 rounded-lg">
-  <div class="px-5 py-3 border-b border-gray-800">
-    <h2 class="text-xs font-bold text-gray-300 tracking-widest">AVAILABLE MODEL PROFILES</h2>
-    <p class="text-gray-600 text-xs mt-1">To switch models, set <span class="font-mono text-amber-600">ACTIVE_MODEL_PROFILE=&lt;key&gt;</span> in your <span class="font-mono text-amber-600">.env</span> file and restart.</p>
-  </div>
-  <div class="divide-y divide-gray-800">
-    {% for key, profile in model_profiles.items() %}
-    <div class="flex items-start gap-4 px-5 py-3 {% if profile == active_profile %}bg-gray-800{% endif %}">
-      <div class="flex-1">
-        <div class="flex items-center gap-3">
-          <span class="font-mono text-xs {% if profile == active_profile %}text-amber-400{% else %}text-gray-300{% endif %}">{{ key }}</span>
-          {% if profile == active_profile %}
-          <span class="text-xs px-2 py-0.5 rounded border border-amber-800 text-amber-500">ACTIVE</span>
-          {% endif %}
-          <span class="text-xs text-gray-600 border border-gray-800 px-2 py-0.5 rounded">{{ profile.provider | upper }}</span>
-        </div>
-        <div class="text-gray-500 text-xs mt-1">{{ profile.description }}</div>
-        <div class="text-gray-700 text-xs mt-1">
-          Context: {{ "{:,}".format(profile.context_window) }} tokens ·
-          JSON mode: {{ 'Yes' if profile.supports_json_mode else 'No' }} ·
-          Best for: {{ profile.recommended_for | join(', ') }}
-        </div>
-      </div>
-    </div>
-    {% endfor %}
-  </div>
-</div>
-
-<!-- How to switch model -->
-<div class="mt-6 bg-gray-950 border border-gray-800 rounded-lg px-5 py-4">
-  <div class="text-xs font-bold text-gray-400 tracking-widest mb-3">HOW TO SWITCH MODELS</div>
-  <div class="space-y-2 text-xs text-gray-500 font-mono">
-    <div>1. Create or edit <span class="text-amber-600">.env</span> in the project root</div>
-    <div>2. Add: <span class="text-green-400">ACTIVE_MODEL_PROFILE=qwen2.5-14b</span></div>
-    <div>3. Restart KEYSEC Nexus</div>
-    <div class="pt-2 text-gray-700">Available profiles: {{ model_profiles.keys() | list | join(', ') }}</div>
-  </div>
-</div>
+</div></div>
 {% endblock %}

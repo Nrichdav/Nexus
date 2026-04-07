@@ -351,3 +351,149 @@ def export_narrative(narrative_id, fmt):
 
     else:
         return jsonify({"error": f"Unknown format: {fmt}"}), 400
+
+
+@reports_bp.route("/compliance-pack", methods=["GET", "POST"])
+@login_required
+def compliance_pack():
+    """Generate one-click CJIS/PREA/Gang intelligence compliance packs."""
+    if request.method == "GET":
+        return render_template("reports/compliance_pack.html")
+
+    pack_type  = request.form.get("pack_type", "prea")
+    date_from  = request.form.get("date_from", "")
+    date_to    = request.form.get("date_to", "")
+
+    from models.communication import Communication, CommunicationFlag
+    from models.incident import Incident
+    from models.entity import Entity
+    from models.audit import AuditLog as AL
+    from services.ai_service import AIService
+    from services.rag_service import RAGService
+    from datetime import datetime, timezone
+    import json
+
+    ai  = AIService(current_app.config)
+    now = datetime.now().strftime("%Y-%m-%d %H:%M hrs")
+
+    sections = []
+
+    if pack_type == "prea":
+        # All PREA-flagged communications
+        prea_flags = CommunicationFlag.query.filter_by(flag_type="PREA").all()
+        comm_ids   = list({f.communication_id for f in prea_flags})
+        comms      = Communication.query.filter(
+            Communication.id.in_(comm_ids),
+            Communication.is_deleted == False
+        ).order_by(Communication.occurred_at.desc()).all()
+
+        summary = ai.generate(
+            prompt=(
+                f"PREA COMPLIANCE AUDIT REPORT\n"
+                f"Generated: {now}\n"
+                f"Total PREA-flagged communications: {len(comms)}\n\n"
+                f"Cases:\n" +
+                "\n".join([
+                    f"- {c.occurred_at.strftime('%Y-%m-%d') if c.occurred_at else 'Unknown date'}: "
+                    f"{c.entity_name or 'Unknown'} | {c.comm_type} | {c.flag_reason or 'PREA detected'}"
+                    for c in comms[:20]
+                ]) +
+                f"\n\nWrite a formal PREA compliance report summary suitable for submission. "
+                f"Include mandatory reporting status, patterns observed, and recommendations."
+            ),
+            system="You are a PREA compliance officer. Write formal compliance reports.",
+            temperature=0.1,
+        )
+        sections = [
+            ("PREA COMPLIANCE AUDIT REPORT", summary),
+            ("FLAGGED COMMUNICATIONS", "\n".join([
+                f"{c.occurred_at.strftime('%Y-%m-%d %H:%M') if c.occurred_at else '—'} | "
+                f"{c.entity_name or 'Unknown'} | {c.comm_type} | Score: {c.risk_score} | {c.flag_reason or '—'}"
+                for c in comms
+            ])),
+        ]
+
+    elif pack_type == "cjis":
+        # Audit log summary
+        logs = AL.query.order_by(AL.created_at.desc()).limit(500).all()
+        summary = ai.generate(
+            prompt=(
+                f"CJIS COMPLIANCE AUDIT REPORT\n"
+                f"Generated: {now}\n"
+                f"Period: {date_from or 'all time'} to {date_to or now}\n"
+                f"Total audit events: {len(logs)}\n\n"
+                f"Recent activity sample:\n" +
+                "\n".join([f"- {l.created_at.strftime('%Y-%m-%d %H:%M') if l.created_at else '—'}: {l.username} | {l.action} | {l.description or ''}" for l in logs[:30]]) +
+                "\n\nWrite a formal CJIS audit compliance summary."
+            ),
+            system="You are a CJIS compliance officer. Write formal audit reports.",
+            temperature=0.1,
+        )
+        sections = [
+            ("CJIS AUDIT COMPLIANCE REPORT", summary),
+            ("AUDIT LOG SUMMARY", "\n".join([
+                f"{l.created_at.strftime('%Y-%m-%d %H:%M') if l.created_at else '—'} | {l.username} | {l.action} | {l.description or ''}"
+                for l in logs[:100]
+            ])),
+        ]
+
+    elif pack_type == "gang":
+        entities = Entity.query.filter(
+            Entity.gang_affiliation != None,
+            Entity.is_deleted == False
+        ).order_by(Entity.risk_score.desc()).all()
+
+        rag = RAGService(current_app.config)
+        rag_context = rag.retrieve_context("gang activity STG security threat group", collections=["intel","incidents"])
+
+        summary = ai.generate(
+            prompt=(
+                f"GANG / STG INTELLIGENCE REPORT\n"
+                f"Generated: {now}\n"
+                f"Known gang-affiliated entities: {len(entities)}\n\n"
+                f"High-risk entities:\n" +
+                "\n".join([
+                    f"- {e.display_name} (DOC#{e.doc_number or 'N/A'}) | {e.gang_affiliation} | Risk: {e.risk_score}"
+                    for e in entities[:20]
+                ]) +
+                f"\n\n{rag_context.get('context_text','')[:1000]}\n\n"
+                f"Write a formal gang intelligence summary report."
+            ),
+            system="You are a corrections gang intelligence analyst. Write professional STG reports.",
+            temperature=0.1,
+        )
+        sections = [
+            ("GANG / STG INTELLIGENCE REPORT", summary),
+            ("KNOWN GANG-AFFILIATED ENTITIES", "\n".join([
+                f"{e.display_name} | DOC#{e.doc_number or 'N/A'} | {e.gang_affiliation} | Risk: {e.risk_score} | {e.housing_unit or '—'}"
+                for e in entities
+            ])),
+        ]
+
+    # Build text report
+    report_lines = [
+        f"KEYSEC NEXUS INTELLIGENCE",
+        f"COMPLIANCE PACK: {pack_type.upper()}",
+        f"Generated: {now}",
+        f"{'=' * 60}",
+        "",
+    ]
+    for title, body in sections:
+        report_lines += [f"\n{'─' * 60}", f"{title}", f"{'─' * 60}", body, ""]
+
+    report_text = "\n".join(report_lines)
+
+    AuditLog.log(
+        action="compliance.pack_generated",
+        user_id=current_user.id,
+        username=current_user.username,
+        description=f"Generated {pack_type.upper()} compliance pack",
+    )
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "pack_type": pack_type,
+        "report": report_text,
+        "generated_at": now,
+    })

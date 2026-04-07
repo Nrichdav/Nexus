@@ -220,3 +220,93 @@ def audit_log():
     )
 
     return render_template("admin/audit.html", logs=logs, action=action, username=username)
+
+
+@admin_bp.route("/update-facility-name", methods=["POST"])
+@login_required
+def update_facility_name():
+    from flask import request, redirect, flash, current_app
+    from flask_login import current_user
+    if not current_user.can_admin():
+        from flask import abort; abort(403)
+
+    name = request.form.get("facility_name", "").strip()
+    if not name:
+        flash("Facility name cannot be empty.", "danger")
+        return redirect(request.referrer or url_for("dashboard.index"))
+
+    # Write to .env
+    from pathlib import Path
+    env_path = Path(current_app.root_path) / ".env"
+    try:
+        lines = env_path.read_text().splitlines() if env_path.exists() else []
+        updated = False
+        for i, line in enumerate(lines):
+            if line.startswith("FACILITY_NAME="):
+                lines[i] = f"FACILITY_NAME={name}"
+                updated = True
+                break
+        if not updated:
+            lines.append(f"FACILITY_NAME={name}")
+        env_path.write_text("\n".join(lines) + "\n")
+        # Update live config so it takes effect immediately without restart
+        current_app.config["FACILITY_NAME"] = name
+    except Exception as e:
+        flash(f"Error saving: {e}", "danger")
+        return redirect(request.referrer or url_for("dashboard.index"))
+
+    from models.audit import AuditLog
+    from app import db
+    AuditLog.log(
+        action="admin.facility_name_updated",
+        user_id=current_user.id,
+        username=current_user.username,
+        description=f"Facility name updated to: {name}",
+    )
+    db.session.commit()
+    flash(f"Facility name updated to '{name}'.", "success")
+    return redirect(request.referrer or url_for("dashboard.index"))
+
+
+@admin_bp.route("/kiosk-pins")
+@login_required
+def kiosk_pins():
+    """Manage inmate kiosk PINs."""
+    if not current_user.can_admin():
+        from flask import abort; abort(403)
+    from models.entity import Entity
+    from flask import render_template
+    entities = Entity.query.filter_by(is_deleted=False, entity_type='inmate').order_by(Entity.display_name).all()
+    return render_template("admin/kiosk_pins.html", entities=entities)
+
+
+@admin_bp.route("/kiosk-pins/set", methods=["POST"])
+@login_required
+def set_kiosk_pin():
+    """Set or clear a kiosk PIN for an inmate."""
+    if not current_user.can_admin():
+        from flask import abort; abort(403)
+    from flask import request, flash, redirect
+    from models.entity import Entity
+    from app import db
+    from models.audit import AuditLog
+
+    entity_id = request.form.get("entity_id")
+    pin = request.form.get("pin", "").strip()
+
+    entity = Entity.query.get_or_404(entity_id)
+
+    if pin and (len(pin) < 4 or not pin.isdigit()):
+        flash("PIN must be 4–6 digits.", "danger")
+        return redirect(url_for("admin.kiosk_pins"))
+
+    entity.kiosk_pin = pin if pin else None
+    AuditLog.log(
+        action="admin.kiosk_pin_set",
+        user_id=current_user.id,
+        username=current_user.username,
+        description=f"Kiosk PIN {'set' if pin else 'cleared'} for {entity.display_name}",
+    )
+    db.session.commit()
+    flash(f"PIN {'set' if pin else 'cleared'} for {entity.display_name}.", "success")
+    return redirect(url_for("admin.kiosk_pins"))
